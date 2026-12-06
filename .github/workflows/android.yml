@@ -1,64 +1,70 @@
-name: Android APK Builder
+name: Build APK from ZIP
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - '*.zip'
       - '**/*.zip'
-      - '.github/workflows/android.yaml'
+      - '.github/workflows/android.yml'
 
 permissions:
   contents: read
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Repository dosyalarını al
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: JDK 17 kur
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: ZIP içindeki Android projesini bul ve çıkart
+      - name: Find and extract Android project ZIP
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$(find . -type f -name '*.zip' ! -path './.git/*' | head -n 1)"
-          if [ -z "${ZIP_FILE}" ]; then
-            echo "Repository içinde ZIP dosyası bulunamadı."
+          ZIP_FILE=$(find . -type f -iname '*.zip' -not -path './.git/*' -print -quit)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::Repository root or subfolders contain no .zip file."
             exit 1
           fi
-          echo "Kullanılan ZIP: ${ZIP_FILE}"
-          mkdir -p extracted
-          unzip -q "${ZIP_FILE}" -d extracted
 
-          SETTINGS_FILE="$(find extracted -type f -name 'settings.gradle.kts' -o -name 'settings.gradle' | head -n 1)"
-          if [ -z "${SETTINGS_FILE}" ]; then
-            echo "ZIP içinde Android/Gradle projesi bulunamadı."
-            find extracted -maxdepth 4 -type f | head -n 80
+          echo "Found archive: $ZIP_FILE"
+          mkdir -p "$GITHUB_WORKSPACE/unpacked"
+          unzip -q "$ZIP_FILE" -d "$GITHUB_WORKSPACE/unpacked"
+
+          SETTINGS_FILE=$(find "$GITHUB_WORKSPACE/unpacked" -type f \\( -name 'settings.gradle.kts' -o -name 'settings.gradle' \\) -print -quit)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::ZIP was extracted, but no settings.gradle(.kts) was found."
+            echo "Extracted files:"
+            find "$GITHUB_WORKSPACE/unpacked" -maxdepth 5 -type f | head -100
             exit 1
           fi
-          PROJECT_DIR="$(dirname "${SETTINGS_FILE}")"
-          echo "PROJECT_DIR=${PROJECT_DIR}" >> "$GITHUB_ENV"
-          echo "Android proje dizini: ${PROJECT_DIR}"
-          test -f "${PROJECT_DIR}/app/build.gradle.kts" -o -f "${PROJECT_DIR}/app/build.gradle"
 
-      - name: Gradle 8.9 kur
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "::error::Gradle project found, but app/build.gradle(.kts) is missing."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project directory: $PROJECT_DIR"
+
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Debug APK derle
+      - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
 
-      - name: APK dosyasını yükle
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BipKanalBulucu-APK
+          name: BipKanalBulucu-debug-apk
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
