@@ -1,4 +1,6 @@
-name: Build APK from ZIP
+from pathlib import Path
+p = Path("/mnt/data/android.yml")
+p.write_text("""name: ZIP İçinden Android APK Derle
 
 on:
   workflow_dispatch:
@@ -6,6 +8,7 @@ on:
     paths:
       - '**/*.zip'
       - '.github/workflows/android.yml'
+      - '.github/workflows/android.yaml'
 
 permissions:
   contents: read
@@ -13,58 +16,67 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout repository
+      - name: Depoyu indir
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Java 17 kur
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Find and extract Android project ZIP
+      - name: ZIP dosyasını bul ve projeyi çıkar
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE=$(find . -type f -iname '*.zip' -not -path './.git/*' -print -quit)
+
+          ZIP_FILE="$(find . -type f -iname '*.zip' -not -path './.git/*' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
-            echo "::error::Repository root or subfolders contain no .zip file."
+            echo "::error::Depoda ZIP dosyası bulunamadı."
             exit 1
           fi
 
-          echo "Found archive: $ZIP_FILE"
-          mkdir -p "$GITHUB_WORKSPACE/unpacked"
-          unzip -q "$ZIP_FILE" -d "$GITHUB_WORKSPACE/unpacked"
+          echo "Bulunan ZIP: $ZIP_FILE"
+          mkdir -p "$GITHUB_WORKSPACE/cikarilan"
+          unzip -q "$ZIP_FILE" -d "$GITHUB_WORKSPACE/cikarilan"
 
-          SETTINGS_FILE=$(find "$GITHUB_WORKSPACE/unpacked" -type f \\( -name 'settings.gradle.kts' -o -name 'settings.gradle' \\) -print -quit)
+          SETTINGS_FILE="$(find "$GITHUB_WORKSPACE/cikarilan" -type f -name 'settings.gradle.kts' -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "::error::ZIP was extracted, but no settings.gradle(.kts) was found."
-            echo "Extracted files:"
-            find "$GITHUB_WORKSPACE/unpacked" -maxdepth 5 -type f | head -100
+            SETTINGS_FILE="$(find "$GITHUB_WORKSPACE/cikarilan" -type f -name 'settings.gradle' -print -quit)"
+          fi
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::ZIP içinde settings.gradle veya settings.gradle.kts bulunamadı."
+            echo "ZIP içindeki ilk dosyalar:"
+            find "$GITHUB_WORKSPACE/cikarilan" -maxdepth 5 -type f | head -80
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
           if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
-            echo "::error::Gradle project found, but app/build.gradle(.kts) is missing."
+            echo "::error::Android uygulama modülünün app/build.gradle dosyası bulunamadı."
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project directory: $PROJECT_DIR"
+          echo "Bulunan Android projesi: $PROJECT_DIR"
 
-      - name: Set up Gradle 8.9
+      - name: Gradle 8.9 kur
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
+      - name: APK derle
         run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
 
-      - name: Upload APK artifact
+      - name: APK dosyasını indirilebilir yap
         uses: actions/upload-artifact@v4
         with:
-          name: BipKanalBulucu-debug-apk
+          name: BipKanalBulucu-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+""", encoding="utf-8")
+print("Düzeltildi:", p, "Boyut:", p.stat().st_size)
