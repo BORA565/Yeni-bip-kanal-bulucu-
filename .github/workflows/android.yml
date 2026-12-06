@@ -1,14 +1,11 @@
-from pathlib import Path
-p = Path("/mnt/data/android.yml")
-p.write_text("""name: ZIP İçinden Android APK Derle
+name: "ZIP içinden Android APK derle"
 
-on:
+"on":
   workflow_dispatch:
   push:
     paths:
-      - '**/*.zip'
-      - '.github/workflows/android.yml'
-      - '.github/workflows/android.yaml'
+      - "**/*.zip"
+      - ".github/workflows/android.yml"
 
 permissions:
   contents: read
@@ -16,7 +13,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Depoyu indir
         uses: actions/checkout@v4
@@ -25,13 +21,12 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: ZIP dosyasını bul ve projeyi çıkar
+      - name: ZIP dosyasını bul ve çıkar
         shell: bash
         run: |
           set -euo pipefail
-
           ZIP_FILE="$(find . -type f -iname '*.zip' -not -path './.git/*' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
             echo "::error::Depoda ZIP dosyası bulunamadı."
@@ -46,28 +41,25 @@ jobs:
           if [ -z "$SETTINGS_FILE" ]; then
             SETTINGS_FILE="$(find "$GITHUB_WORKSPACE/cikarilan" -type f -name 'settings.gradle' -print -quit)"
           fi
-
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "::error::ZIP içinde settings.gradle veya settings.gradle.kts bulunamadı."
-            echo "ZIP içindeki ilk dosyalar:"
+            echo "::error::ZIP içinde Gradle settings dosyası bulunamadı."
             find "$GITHUB_WORKSPACE/cikarilan" -maxdepth 5 -type f | head -80
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-
           if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
-            echo "::error::Android uygulama modülünün app/build.gradle dosyası bulunamadı."
+            echo "::error::Android app modülünün Gradle dosyası bulunamadı."
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Bulunan Android projesi: $PROJECT_DIR"
+          echo "Android proje klasörü: $PROJECT_DIR"
 
       - name: Gradle 8.9 kur
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
       - name: APK derle
         run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
@@ -78,5 +70,3 @@ jobs:
           name: BipKanalBulucu-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-""", encoding="utf-8")
-print("Düzeltildi:", p, "Boyut:", p.stat().st_size)
