@@ -1,1 +1,64 @@
+name: Android APK Builder
 
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.zip'
+      - '**/*.zip'
+      - '.github/workflows/android.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository dosyalarını al
+        uses: actions/checkout@v4
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: ZIP içindeki Android projesini bul ve çıkart
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find . -type f -name '*.zip' ! -path './.git/*' | head -n 1)"
+          if [ -z "${ZIP_FILE}" ]; then
+            echo "Repository içinde ZIP dosyası bulunamadı."
+            exit 1
+          fi
+          echo "Kullanılan ZIP: ${ZIP_FILE}"
+          mkdir -p extracted
+          unzip -q "${ZIP_FILE}" -d extracted
+
+          SETTINGS_FILE="$(find extracted -type f -name 'settings.gradle.kts' -o -name 'settings.gradle' | head -n 1)"
+          if [ -z "${SETTINGS_FILE}" ]; then
+            echo "ZIP içinde Android/Gradle projesi bulunamadı."
+            find extracted -maxdepth 4 -type f | head -n 80
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "${SETTINGS_FILE}")"
+          echo "PROJECT_DIR=${PROJECT_DIR}" >> "$GITHUB_ENV"
+          echo "Android proje dizini: ${PROJECT_DIR}"
+          test -f "${PROJECT_DIR}/app/build.gradle.kts" -o -f "${PROJECT_DIR}/app/build.gradle"
+
+      - name: Gradle 8.9 kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Debug APK derle
+        run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
+
+      - name: APK dosyasını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: BipKanalBulucu-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
